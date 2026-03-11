@@ -1,0 +1,44 @@
+{
+  "enabled": true,
+  "global_qps": 10000,
+  "apis": [
+    {
+      "resource": "/goods/add",
+      "threshold": 500,
+      "control_behavior": 0,
+      "max_queueing_time_ms": 1000
+    },
+    {
+      "resource": "/goods/update",
+      "threshold": 800,
+      "control_behavior": 0,
+      "max_queueing_time_ms": 1000
+    },
+    {
+      "resource": "/goods/del",
+      "threshold": 1000,
+      "control_behavior": 0,
+      "max_queueing_time_ms": 500
+    },
+    {
+      "resource": "/goods/id",
+      "threshold": 3000,
+      "control_behavior": 0,
+      "max_queueing_time_ms": 500
+    },
+    {
+      "resource": "/goods/search",
+      "threshold": 500,
+      "control_behavior": 1,
+      "max_queueing_time_ms": 2000
+    }
+  ],
+  "system_rule": {
+    "enabled": true,
+    "cpu_threshold": 0.8,
+    "qps_threshold": 5000,
+    "avg_rt_threshold": 500,
+    "concurrency_threshold": 1000
+  },
+  "hotspot_rules": []
+}

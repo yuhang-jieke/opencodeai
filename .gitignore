@@ -14,9 +14,45 @@
 *.app
 #Rapid Application Development File
 rad.json
+
+### Go ###
+# Binaries
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+nul
+
+# Test binary
+*.test
+
+# Output of the go coverage tool
+*.out
+
+# Go workspace file
+go.work
+
+### Project specific ###
+# Executables
+api-gateway.exe
+user-service.exe
+consul-lb-demo.exe
+
+# Logs
+logs/
+*.log
+
+# IDE
+.idea/
+
+# Config
+config/ratelimit.json
 #Translation Base-file
 *.g.xlf
 #License-file
 *.flf
 #Test results file
 TestResults.xml
+.idea
+nul
