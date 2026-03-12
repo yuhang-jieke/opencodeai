@@ -35,6 +35,21 @@ func main() {
 	if err := inits.NacosInit(); err != nil {
 		log.Printf("Warning: Nacos init failed: %v", err)
 	}
+
+	// 启动配置热更新监听
+	// 注意：DataId 和 Group 需要与 Nacos 控制台中的配置一致
+	serviceConfigDataId := "demo-config"
+	serviceConfigGroup := "DEFAULT_GROUP"
+	if config.GlobalConf.Nacos.Group != "" {
+		serviceConfigGroup = config.GlobalConf.Nacos.Group
+	}
+	if err := inits.ListenServiceConfig(serviceConfigDataId, serviceConfigGroup); err != nil {
+		log.Printf("Warning: Config listen failed: %v", err)
+	}
+
+	// 打印当前服务配置
+	inits.PrintCurrentServiceConfig()
+
 	inits.MysqlInit()
 	inits.RedisInit()
 	inits.ConsulInit()

@@ -1,7 +1,9 @@
 package inits
 
 import (
+	"encoding/json"
 	"fmt"
+	"log"
 
 	"github.com/nacos-group/nacos-sdk-go/v2/clients"
 	"github.com/nacos-group/nacos-sdk-go/v2/clients/config_client"
@@ -9,6 +11,7 @@ import (
 	"github.com/nacos-group/nacos-sdk-go/v2/vo"
 	"github.com/spf13/viper"
 	"github.com/yuhang-jieke/opencodeai/srv/user-server/basic/config"
+	"gopkg.in/yaml.v3"
 )
 
 var NacosConfigClient config_client.IConfigClient
@@ -140,4 +143,170 @@ func NacosInit() error {
 	}
 
 	return nil
+}
+
+// ==================== 配置热更新功能 ====================
+
+// ServiceConfigData 服务配置数据结构（从Nacos读取）
+type ServiceConfigData struct {
+	HTTPTimeout   int  `json:"http_timeout" yaml:"http_timeout"`
+	GRPCTimeout   int  `json:"grpc_timeout" yaml:"grpc_timeout"`
+	DBTimeout     int  `json:"db_timeout" yaml:"db_timeout"`
+	RedisTimeout  int  `json:"redis_timeout" yaml:"redis_timeout"`
+	MaxRetryCount int  `json:"max_retry_count" yaml:"max_retry_count"`
+	DebugMode     bool `json:"debug_mode" yaml:"debug_mode"`
+}
+
+// ListenServiceConfig 监听服务配置变更
+// dataId: 配置ID，如 "user-service-config"
+// group: 配置分组，如 "DEFAULT_GROUP"
+func ListenServiceConfig(dataId, group string) error {
+	if NacosConfigClient == nil {
+		return fmt.Errorf("nacos client not initialized")
+	}
+
+	// 先获取初始配置
+	content, err := NacosConfigClient.GetConfig(vo.ConfigParam{
+		DataId: dataId,
+		Group:  group,
+	})
+	if err != nil {
+		log.Printf("[ConfigCenter] 获取初始配置失败: %v, 使用默认配置", err)
+		initDefaultServiceConfig()
+	} else {
+		// 解析并应用初始配置
+		if err := parseAndApplyConfig(content); err != nil {
+			log.Printf("[ConfigCenter] 解析初始配置失败: %v, 使用默认配置", err)
+			initDefaultServiceConfig()
+		}
+	}
+
+	// 启动配置监听
+	err = NacosConfigClient.ListenConfig(vo.ConfigParam{
+		DataId: dataId,
+		Group:  group,
+		OnChange: func(namespace, group, dataID, data string) {
+			log.Printf("[ConfigCenter] 收到配置变更通知: namespace=%s, group=%s, dataId=%s", namespace, group, dataID)
+
+			if data == "" {
+				log.Println("[ConfigCenter] 配置数据为空，忽略本次更新")
+				return
+			}
+
+			if err := parseAndApplyConfig(data); err != nil {
+				log.Printf("[ConfigCenter] 应用配置变更失败: %v", err)
+				return
+			}
+
+			log.Println("[ConfigCenter] 配置热更新成功！")
+		},
+	})
+
+	if err != nil {
+		return fmt.Errorf("启动配置监听失败: %w", err)
+	}
+
+	log.Printf("[ConfigCenter] 已开始监听配置: dataId=%s, group=%s", dataId, group)
+	return nil
+}
+
+// parseAndApplyConfig 解析并应用配置（支持 YAML 和 JSON 格式）
+func parseAndApplyConfig(content string) error {
+	if content == "" {
+		return fmt.Errorf("配置内容为空")
+	}
+
+	var configData ServiceConfigData
+
+	// 先尝试解析 YAML 格式
+	err := yaml.Unmarshal([]byte(content), &configData)
+	if err != nil {
+		// YAML 解析失败，尝试 JSON 格式
+		jsonErr := json.Unmarshal([]byte(content), &configData)
+		if jsonErr != nil {
+			return fmt.Errorf("解析配置失败 (YAML: %v, JSON: %v)", err, jsonErr)
+		}
+	}
+
+	// 获取旧配置
+	oldConfig := config.GetServiceConfig()
+
+	// 记录配置变更
+	if oldConfig.HTTPTimeout != configData.HTTPTimeout {
+		log.Printf("[ConfigCenter] HTTP超时时间变更: %ds -> %ds", oldConfig.HTTPTimeout, configData.HTTPTimeout)
+	}
+	if oldConfig.GRPCTimeout != configData.GRPCTimeout {
+		log.Printf("[ConfigCenter] gRPC超时时间变更: %ds -> %ds", oldConfig.GRPCTimeout, configData.GRPCTimeout)
+	}
+	if oldConfig.DBTimeout != configData.DBTimeout {
+		log.Printf("[ConfigCenter] DB超时时间变更: %ds -> %ds", oldConfig.DBTimeout, configData.DBTimeout)
+	}
+	if oldConfig.RedisTimeout != configData.RedisTimeout {
+		log.Printf("[ConfigCenter] Redis超时时间变更: %ds -> %ds", oldConfig.RedisTimeout, configData.RedisTimeout)
+	}
+	if oldConfig.MaxRetryCount != configData.MaxRetryCount {
+		log.Printf("[ConfigCenter] 最大重试次数变更: %d -> %d", oldConfig.MaxRetryCount, configData.MaxRetryCount)
+	}
+	if oldConfig.DebugMode != configData.DebugMode {
+		log.Printf("[ConfigCenter] 调试模式变更: %v -> %v", oldConfig.DebugMode, configData.DebugMode)
+	}
+
+	// 更新配置
+	newConfig := &config.ServiceConfig{
+		HTTPTimeout:   configData.HTTPTimeout,
+		GRPCTimeout:   configData.GRPCTimeout,
+		DBTimeout:     configData.DBTimeout,
+		RedisTimeout:  configData.RedisTimeout,
+		MaxRetryCount: configData.MaxRetryCount,
+		DebugMode:     configData.DebugMode,
+	}
+
+	config.UpdateServiceConfig(newConfig)
+	return nil
+}
+
+// initDefaultServiceConfig 初始化默认服务配置
+func initDefaultServiceConfig() {
+	defaultConfig := &config.ServiceConfig{
+		HTTPTimeout:   30,
+		GRPCTimeout:   30,
+		DBTimeout:     10,
+		RedisTimeout:  5,
+		MaxRetryCount: 3,
+		DebugMode:     false,
+	}
+	config.UpdateServiceConfig(defaultConfig)
+	log.Println("[ConfigCenter] 使用默认服务配置")
+}
+
+// StopListenConfig 停止监听配置
+func StopListenConfig(dataId, group string) error {
+	if NacosConfigClient == nil {
+		return nil
+	}
+
+	err := NacosConfigClient.CancelListenConfig(vo.ConfigParam{
+		DataId: dataId,
+		Group:  group,
+	})
+
+	if err != nil {
+		return fmt.Errorf("停止配置监听失败: %w", err)
+	}
+
+	log.Println("[ConfigCenter] 已停止配置监听")
+	return nil
+}
+
+// PrintCurrentServiceConfig 打印当前服务配置
+func PrintCurrentServiceConfig() {
+	cfg := config.GetServiceConfig()
+	log.Println("========== 当前服务配置 ==========")
+	log.Printf("HTTP超时时间: %d秒", cfg.HTTPTimeout)
+	log.Printf("gRPC超时时间: %d秒", cfg.GRPCTimeout)
+	log.Printf("DB超时时间: %d秒", cfg.DBTimeout)
+	log.Printf("Redis超时时间: %d秒", cfg.RedisTimeout)
+	log.Printf("最大重试次数: %d", cfg.MaxRetryCount)
+	log.Printf("调试模式: %v", cfg.DebugMode)
+	log.Println("=================================")
 }
